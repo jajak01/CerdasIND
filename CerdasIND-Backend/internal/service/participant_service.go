@@ -1,0 +1,198 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"cerdasind-backend/internal/model"
+	"cerdasind-backend/internal/repository"
+)
+
+type ParticipantService interface {
+	GetJenjang(ctx context.Context) ([]model.Jenjang, error)
+	GetMapelByJenjang(ctx context.Context, jenjangID int) ([]model.Mapel, error)
+	GetBundlesByMapel(ctx context.Context, mapelID int) ([]model.Bundle, error)
+	GetSoalByBundle(ctx context.Context, userID int64, bundleID int64) ([]model.SoalPublic, error)
+	SubmitUjian(ctx context.Context, userID int64, bundleID int64, req model.SubmitRequest) (*model.WebResponse, error)
+	GetHistory(ctx context.Context, userID int64) ([]model.HistoryResponse, error)
+	GetReview(ctx context.Context, userID int64, bundleID int64) ([]model.Soal, error)
+}
+
+type participantService struct {
+	jenjangRepo repository.JenjangRepository
+	mapelRepo   repository.MapelRepository
+	bundleRepo  repository.BundleRepository
+	soalRepo    repository.SoalRepository
+	historyRepo repository.HistoryRepository
+}
+
+func NewParticipantService(
+	jenjangRepo repository.JenjangRepository,
+	mapelRepo repository.MapelRepository,
+	bundleRepo repository.BundleRepository,
+	soalRepo repository.SoalRepository,
+	historyRepo repository.HistoryRepository,
+) ParticipantService {
+	return &participantService{
+		jenjangRepo: jenjangRepo,
+		mapelRepo:   mapelRepo,
+		bundleRepo:  bundleRepo,
+		soalRepo:    soalRepo,
+		historyRepo: historyRepo,
+	}
+}
+
+func (s *participantService) GetJenjang(ctx context.Context) ([]model.Jenjang, error) {
+	return s.jenjangRepo.FindAll(ctx)
+}
+
+func (s *participantService) GetMapelByJenjang(ctx context.Context, jenjangID int) ([]model.Mapel, error) {
+	return s.mapelRepo.FindByJenjangID(ctx, jenjangID)
+}
+
+func (s *participantService) GetBundlesByMapel(ctx context.Context, mapelID int) ([]model.Bundle, error) {
+	return s.bundleRepo.FindByMapelID(ctx, mapelID, true)
+}
+
+func (s *participantService) GetSoalByBundle(ctx context.Context, userID int64, bundleID int64) ([]model.SoalPublic, error) {
+	soalList, err := s.soalRepo.FindByBundleID(ctx, bundleID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Create history entry if not exists
+	history, err := s.historyRepo.FindUserHistoryByBundleID(ctx, userID, bundleID)
+	if err != nil || history == nil {
+		newHistory := &model.HistoryUjian{
+			UserID:   userID,
+			BundleID: bundleID,
+			Status:   model.StatusBerlangsung,
+		}
+		_ = s.historyRepo.Create(ctx, newHistory)
+	}
+
+	var publicSoal []model.SoalPublic
+	for _, s := range soalList {
+		publicSoal = append(publicSoal, model.SoalPublic{
+			ID:             s.ID,
+			TipeSoal:       s.TipeSoal,
+			TeksSoal:       s.TeksSoal,
+			PilihanJawaban: s.PilihanJawaban,
+			BobotNilai:     s.BobotNilai,
+		})
+	}
+
+	return publicSoal, nil
+}
+
+func (s *participantService) SubmitUjian(ctx context.Context, userID int64, bundleID int64, req model.SubmitRequest) (*model.WebResponse, error) {
+	history, err := s.historyRepo.FindUserHistoryByBundleID(ctx, userID, bundleID)
+	if err != nil {
+		return nil, errors.New("history ujian tidak ditemukan")
+	}
+
+	if history.Status != model.StatusBerlangsung {
+		return nil, errors.New("ujian sudah disubmit")
+	}
+
+	soalList, err := s.soalRepo.FindByBundleID(ctx, bundleID)
+	if err != nil {
+		return nil, err
+	}
+
+	soalMap := make(map[int64]model.Soal)
+	for _, sl := range soalList {
+		soalMap[sl.ID] = sl
+	}
+
+	var totalSkor float64
+	var detailJawaban []model.DetailJawaban
+	hasIsianSingkat := false
+
+	for _, j := range req.Jawaban {
+		soal, ok := soalMap[j.SoalID]
+		if !ok {
+			continue
+		}
+
+		dj := model.DetailJawaban{
+			SoalID:         j.SoalID,
+			JawabanPeserta: j.JawabanPeserta,
+		}
+
+		if soal.TipeSoal == model.SoalPG {
+			if j.JawabanPeserta == soal.KunciJawaban {
+				dj.SkorDidapat = float64(soal.BobotNilai)
+				totalSkor += dj.SkorDidapat
+			}
+			dj.IsDinilai = true
+		} else {
+			dj.SkorDidapat = 0
+			dj.IsDinilai = false
+			hasIsianSingkat = true
+		}
+		detailJawaban = append(detailJawaban, dj)
+	}
+
+	now := time.Now()
+	history.WaktuSelesai = &now
+	history.SkorAkhir = totalSkor
+	history.DetailJawaban = detailJawaban
+	if hasIsianSingkat {
+		history.Status = model.StatusMenungguKoreksi
+	} else {
+		history.Status = model.StatusSelesai
+	}
+
+	err = s.historyRepo.Update(ctx, history)
+	if err != nil {
+		return nil, err
+	}
+
+	return &model.WebResponse{
+		Message: "Jawaban berhasil disubmit",
+		Data: map[string]interface{}{
+			"status":         history.Status,
+			"skor_sementara": totalSkor,
+		},
+	}, nil
+}
+
+func (s *participantService) GetHistory(ctx context.Context, userID int64) ([]model.HistoryResponse, error) {
+	histories, err := s.historyRepo.FindByUserID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	var res []model.HistoryResponse
+	for _, h := range histories {
+		bundle, _ := s.bundleRepo.FindByID(ctx, h.BundleID)
+		namaBundle := "Unknown"
+		if bundle != nil {
+			namaBundle = bundle.NamaBundle
+		}
+		res = append(res, model.HistoryResponse{
+			HistoryID:  h.ID,
+			NamaBundle: namaBundle,
+			WaktuMulai: h.WaktuMulai,
+			SkorAkhir:  h.SkorAkhir,
+			Status:     h.Status,
+		})
+	}
+
+	return res, nil
+}
+
+func (s *participantService) GetReview(ctx context.Context, userID int64, bundleID int64) ([]model.Soal, error) {
+	history, err := s.historyRepo.FindUserHistoryByBundleID(ctx, userID, bundleID)
+	if err != nil {
+		return nil, errors.New("history ujian tidak ditemukan")
+	}
+
+	if history.Status == model.StatusMenungguKoreksi {
+		return nil, errors.New("akses ditolak: status masih menunggu koreksi")
+	}
+
+	return s.soalRepo.FindByBundleID(ctx, bundleID)
+}
