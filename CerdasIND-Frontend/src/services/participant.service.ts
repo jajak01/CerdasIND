@@ -34,11 +34,15 @@ export interface HistoryItem {
   status: 'berlangsung' | 'menunggu_koreksi' | 'selesai';
 }
 
-export interface ReviewItem extends Soal {
-  kunci_jawaban: string;
+export interface ReviewItem {
+  id: number;
+  tipe_soal: 'pilihan_ganda' | 'isian_singkat';
+  teks_soal: string;
+  pilihan_jawaban?: Array<{ opsi: string; teks: string }>;
   pembahasan: string;
-  jawaban_peserta?: string;
-  skor_didapat?: number;
+  jawaban_peserta: string;
+  kunci_jawaban: string;
+  is_benar: boolean;
 }
 
 export const participantService = {

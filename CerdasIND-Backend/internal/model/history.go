@@ -29,6 +29,10 @@ func (l DetailJawabanList) Value() (driver.Value, error) {
 }
 
 func (l *DetailJawabanList) Scan(value interface{}) error {
+	if value == nil {
+		*l = DetailJawabanList{}
+		return nil
+	}
 	b, ok := value.([]byte)
 	if !ok {
 		return errors.New("type assertion to []byte failed")
@@ -72,4 +76,15 @@ type PenilaianManual struct {
 
 type GradeRequest struct {
 	PenilaianManual []PenilaianManual `json:"penilaian_manual"`
+}
+
+type ReviewResponse struct {
+	ID             int64              `json:"id"`
+	TipeSoal       JenisSoal          `json:"tipe_soal"`
+	TeksSoal       string             `json:"teks_soal"`
+	PilihanJawaban PilihanJawabanList `json:"pilihan_jawaban"`
+	Pembahasan     string             `json:"pembahasan"`
+	JawabanPeserta string             `json:"jawaban_peserta"`
+	KunciJawaban   string             `json:"kunci_jawaban"`
+	IsBenar        bool               `json:"is_benar"`
 }

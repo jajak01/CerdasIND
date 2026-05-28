@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 
@@ -121,7 +122,11 @@ func (h *ParticipantHandler) Submit(c *gin.Context) {
 
 	res, err := h.participantService.SubmitUjian(c.Request.Context(), userID, id, req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, model.ErrorResponse{Message: err.Error()})
+		if err.Error() == "ujian sudah disubmit" {
+			c.JSON(http.StatusBadRequest, model.ErrorResponse{Message: err.Error()})
+		} else {
+			c.JSON(http.StatusInternalServerError, model.ErrorResponse{Message: err.Error()})
+		}
 		return
 	}
 	c.JSON(http.StatusOK, res)
@@ -153,7 +158,7 @@ func (h *ParticipantHandler) GetHistory(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id   path      int  true  "Bundle ID"
-// @Success      200      {array}   model.Soal
+// @Success      200      {array}   model.ReviewResponse
 // @Failure      403      {object}  model.ErrorResponse
 // @Failure      500      {object}  model.ErrorResponse
 // @Router       /bundles/{id}/review [get]
@@ -162,8 +167,11 @@ func (h *ParticipantHandler) GetReview(c *gin.Context) {
 	userID := c.MustGet("user_id").(int64)
 	res, err := h.participantService.GetReview(c.Request.Context(), userID, id)
 	if err != nil {
+		log.Printf("Error in GetReview for user %d bundle %d: %v", userID, id, err)
 		if err.Error() == "akses ditolak: status masih menunggu koreksi" {
 			c.JSON(http.StatusForbidden, model.ErrorResponse{Message: err.Error()})
+		} else if err.Error() == "not found: history ujian tidak ditemukan" {
+			c.JSON(http.StatusNotFound, model.ErrorResponse{Message: "History ujian tidak ditemukan"})
 		} else {
 			c.JSON(http.StatusInternalServerError, model.ErrorResponse{Message: err.Error()})
 		}

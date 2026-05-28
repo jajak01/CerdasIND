@@ -25,10 +25,10 @@ const SubmissionList: React.FC = () => {
     <div className="container py-8">
       <h1>Antrean Koreksi</h1>
       <div className="list-container">
-        {submissions.length === 0 ? (
+        {(submissions || []).length === 0 ? (
           <p className="text-muted">Tidak ada ujian yang menunggu koreksi.</p>
         ) : (
-          submissions.map(s => (
+          (submissions || []).map(s => (
             <div key={s.history_id} className="item-card">
               <div>
                 <h3>{s.username} - {s.nama_bundle}</h3>

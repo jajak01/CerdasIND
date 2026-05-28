@@ -13,6 +13,7 @@ type HistoryRepository interface {
 	FindByUserID(ctx context.Context, userID int64) ([]model.HistoryUjian, error)
 	FindByStatus(ctx context.Context, status model.StatusUjian) ([]model.HistoryUjian, error)
 	FindUserHistoryByBundleID(ctx context.Context, userID int64, bundleID int64) (*model.HistoryUjian, error)
+	FindOngoingHistoryByBundleID(ctx context.Context, userID int64, bundleID int64) (*model.HistoryUjian, error)
 }
 
 type historyRepository struct {
@@ -61,6 +62,16 @@ func (r *historyRepository) FindByStatus(ctx context.Context, status model.Statu
 func (r *historyRepository) FindUserHistoryByBundleID(ctx context.Context, userID int64, bundleID int64) (*model.HistoryUjian, error) {
 	var history model.HistoryUjian
 	query := `SELECT * FROM history_ujian WHERE user_id = $1 AND bundle_id = $2 ORDER BY created_at DESC LIMIT 1`
+	err := r.db.GetContext(ctx, &history, query, userID, bundleID)
+	if err != nil {
+		return nil, err
+	}
+	return &history, nil
+}
+
+func (r *historyRepository) FindOngoingHistoryByBundleID(ctx context.Context, userID int64, bundleID int64) (*model.HistoryUjian, error) {
+	var history model.HistoryUjian
+	query := `SELECT * FROM history_ujian WHERE user_id = $1 AND bundle_id = $2 AND status = 'berlangsung' ORDER BY created_at DESC LIMIT 1`
 	err := r.db.GetContext(ctx, &history, query, userID, bundleID)
 	if err != nil {
 		return nil, err

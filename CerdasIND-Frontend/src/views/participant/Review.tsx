@@ -43,16 +43,14 @@ const Review: React.FC = () => {
 
       <div className="review-list">
         {reviewData.map((s, index) => {
-          const isCorrect = s.jawaban_peserta === s.kunci_jawaban;
-          
           return (
             <div key={s.id} className="card review-card">
               <div className="review-header">
                 <span className="badge">Soal {index + 1}</span>
                 {s.tipe_soal === 'pilihan_ganda' ? (
-                  isCorrect ? (
+                  s.is_benar ? (
                     <span className="status-badge selesai">
-                      <CheckCircle size={14} className="mr-2" /> Benar
+                      <CheckCircle size={14} className="mr-2" /> Sudah Benar
                     </span>
                   ) : (
                     <span className="status-badge error">
@@ -73,19 +71,21 @@ const Review: React.FC = () => {
               <div className="review-answers grid-2">
                 <div className="answer-box user-answer">
                   <p className="label">Jawaban Anda:</p>
-                  <div className={`value ${isCorrect ? 'text-success' : 'text-danger'}`}>
+                  <div className={`value ${s.is_benar ? 'text-success' : 'text-danger'}`}>
                     {s.jawaban_peserta || '(Kosong)'}
                   </div>
                 </div>
-                <div className="answer-box correct-answer">
-                  <p className="label">Kunci Jawaban:</p>
-                  <div className="value text-success">
-                    {s.kunci_jawaban}
+                {!s.is_benar && (
+                  <div className="answer-box correct-answer">
+                    <p className="label">Kunci Jawaban:</p>
+                    <div className="value text-success">
+                      {s.kunci_jawaban}
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
-              {s.pembahasan && (
+              {!s.is_benar && s.pembahasan && (
                 <div className="pembahasan-section mt-4">
                   <h4>Pembahasan:</h4>
                   <div className="pembahasan-text">

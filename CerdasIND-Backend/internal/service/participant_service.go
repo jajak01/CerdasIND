@@ -16,7 +16,7 @@ type ParticipantService interface {
 	GetSoalByBundle(ctx context.Context, userID int64, bundleID int64) ([]model.SoalPublic, error)
 	SubmitUjian(ctx context.Context, userID int64, bundleID int64, req model.SubmitRequest) (*model.WebResponse, error)
 	GetHistory(ctx context.Context, userID int64) ([]model.HistoryResponse, error)
-	GetReview(ctx context.Context, userID int64, bundleID int64) ([]model.Soal, error)
+	GetReview(ctx context.Context, userID int64, bundleID int64) ([]model.ReviewResponse, error)
 }
 
 type participantService struct {
@@ -61,15 +61,17 @@ func (s *participantService) GetSoalByBundle(ctx context.Context, userID int64, 
 		return nil, err
 	}
 
-	// Create history entry if not exists
-	history, err := s.historyRepo.FindUserHistoryByBundleID(ctx, userID, bundleID)
+	history, err := s.historyRepo.FindOngoingHistoryByBundleID(ctx, userID, bundleID)
 	if err != nil || history == nil {
 		newHistory := &model.HistoryUjian{
 			UserID:   userID,
 			BundleID: bundleID,
 			Status:   model.StatusBerlangsung,
 		}
-		_ = s.historyRepo.Create(ctx, newHistory)
+		err = s.historyRepo.Create(ctx, newHistory)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var publicSoal []model.SoalPublic
@@ -87,13 +89,10 @@ func (s *participantService) GetSoalByBundle(ctx context.Context, userID int64, 
 }
 
 func (s *participantService) SubmitUjian(ctx context.Context, userID int64, bundleID int64, req model.SubmitRequest) (*model.WebResponse, error) {
-	history, err := s.historyRepo.FindUserHistoryByBundleID(ctx, userID, bundleID)
-	if err != nil {
-		return nil, errors.New("history ujian tidak ditemukan")
-	}
+	history, err := s.historyRepo.FindOngoingHistoryByBundleID(ctx, userID, bundleID)
 
-	if history.Status != model.StatusBerlangsung {
-		return nil, errors.New("ujian sudah disubmit")
+	if err != nil || history == nil {
+		return nil, errors.New("tidak ada ujian yang sedang berlangsung untuk bundle ini")
 	}
 
 	soalList, err := s.soalRepo.FindByBundleID(ctx, bundleID)
@@ -184,15 +183,65 @@ func (s *participantService) GetHistory(ctx context.Context, userID int64) ([]mo
 	return res, nil
 }
 
-func (s *participantService) GetReview(ctx context.Context, userID int64, bundleID int64) ([]model.Soal, error) {
-	history, err := s.historyRepo.FindUserHistoryByBundleID(ctx, userID, bundleID)
+func (s *participantService) GetReview(ctx context.Context, userID int64, bundleID int64) ([]model.ReviewResponse, error) {
+	// Temukan history ujian yang sudah selesai (bukan yang sedang berlangsung)
+	histories, err := s.historyRepo.FindByUserID(ctx, userID)
 	if err != nil {
-		return nil, errors.New("history ujian tidak ditemukan")
+		return nil, err
+	}
+
+	var history *model.HistoryUjian
+	for _, h := range histories {
+		if h.BundleID == bundleID && (h.Status == model.StatusSelesai || h.Status == model.StatusMenungguKoreksi) {
+			history = &h
+			break
+		}
+	}
+
+	if history == nil {
+		return nil, errors.New("not found: history ujian tidak ditemukan")
 	}
 
 	if history.Status == model.StatusMenungguKoreksi {
 		return nil, errors.New("akses ditolak: status masih menunggu koreksi")
 	}
+// ...
 
-	return s.soalRepo.FindByBundleID(ctx, bundleID)
+	soalList, err := s.soalRepo.FindByBundleID(ctx, bundleID)
+	if err != nil {
+		return nil, err
+	}
+
+	jawabanMap := make(map[int64]model.DetailJawaban)
+	for _, j := range history.DetailJawaban {
+		jawabanMap[j.SoalID] = j
+	}
+
+	var res []model.ReviewResponse
+	for _, soal := range soalList {
+		jawaban, ok := jawabanMap[soal.ID]
+		
+		isBenar := false
+		if ok && soal.TipeSoal == model.SoalPG && jawaban.JawabanPeserta == soal.KunciJawaban {
+			isBenar = true
+		}
+
+		res = append(res, model.ReviewResponse{
+			ID:             soal.ID,
+			TipeSoal:       soal.TipeSoal,
+			TeksSoal:       soal.TeksSoal,
+			PilihanJawaban: soal.PilihanJawaban,
+			Pembahasan:     soal.Pembahasan,
+			JawabanPeserta: func() string {
+				if ok {
+					return jawaban.JawabanPeserta
+				}
+				return ""
+			}(),
+			KunciJawaban: soal.KunciJawaban,
+			IsBenar:      isBenar,
+		})
+	}
+
+	return res, nil
 }

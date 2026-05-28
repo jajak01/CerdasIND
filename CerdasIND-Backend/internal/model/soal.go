@@ -26,6 +26,10 @@ func (l PilihanJawabanList) Value() (driver.Value, error) {
 }
 
 func (l *PilihanJawabanList) Scan(value interface{}) error {
+	if value == nil {
+		*l = PilihanJawabanList{}
+		return nil
+	}
 	b, ok := value.([]byte)
 	if !ok {
 		return errors.New("type assertion to []byte failed")
